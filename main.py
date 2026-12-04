@@ -81,15 +81,11 @@ def predict_breakout_score(game):
     if visits >= 25000:
         return 0
     
-    # Simple but effective scoring for breakout prediction
-    
-    # Factor 1: Recent daily visits (absolute numbers matter most)
+    # Calculate key metrics
     recent_avg = sum(game['daily_visits'][-7:]) / 7 if len(game['daily_visits']) >= 7 else sum(game['daily_visits']) / len(game['daily_visits'])
+    peak_recent = max(game['daily_visits'][-7:]) if len(game['daily_visits']) >= 7 else max(game['daily_visits'])
     
-    # Factor 2: Proximity to 25k threshold (games closer have advantage)
-    proximity_score = visits / 25000
-    
-    # Factor 3: Recent momentum (growth in last few days)
+    # Calculate recent growth
     if len(game['daily_visits']) >= 4:
         recent_sum = game['daily_visits'][-1] + game['daily_visits'][-2]
         earlier_sum = game['daily_visits'][-3] + game['daily_visits'][-4]
@@ -97,17 +93,11 @@ def predict_breakout_score(game):
             recent_growth = 1.0 if recent_sum > 0 else 0.0
         else:
             recent_growth = recent_sum / earlier_sum
-    elif len(game['daily_visits']) >= 2:
-        recent_growth = 1.0
     else:
         recent_growth = 1.0
     
-    # Factor 4: Peak recent performance
-    peak_recent = max(game['daily_visits'][-7:]) if len(game['daily_visits']) >= 7 else max(game['daily_visits'])
-    
-    # Factor 5: Consistent upward trend
+    # Calculate trend
     if len(game['daily_visits']) >= 7:
-        # Count how many of the last 7 days are increasing
         increasing_days = 0
         for i in range(1, min(7, len(game['daily_visits']))):
             if game['daily_visits'][-i] > game['daily_visits'][-i-1]:
@@ -116,13 +106,20 @@ def predict_breakout_score(game):
     else:
         trend_score = 0.5
     
-    # Simple weighted combination
-    total_score = (recent_avg * 0.4 + proximity_score * 0.3 + peak_recent * 0.2 + 
-                   recent_growth * 0.05 + trend_score * 0.05)
+    # Normalize metrics to 0-1 range
+    norm_recent = min(recent_avg / 1000, 1.0)  # Cap at 1000 avg daily visits
+    norm_peak = min(peak_recent / 2000, 1.0)   # Cap at 2000 peak daily visits
+    norm_growth = min(recent_growth / 5.0, 1.0)  # Cap growth at 5x
+    norm_trend = trend_score
+    norm_proximity = visits / 25000
+    
+    # Combined score with balanced weights
+    total_score = (norm_recent * 0.4 + norm_peak * 0.3 + norm_growth * 0.15 + 
+                   norm_proximity * 0.1 + norm_trend * 0.05)
     
     return max(0, total_score)
 
-def should_submit_empty_list(games, threshold=50.0):
+def should_submit_empty_list(games, threshold=0.5):
     """Decide whether to submit empty list based on overall strength"""
     eligible_games = [g for g in games if g['visits'] < 25000]
     
@@ -222,6 +219,9 @@ def main():
                         breakout_ranks.append((game['id'], i+1, score))
                 if breakout_ranks:
                     print(f"Expected breakouts found at positions: {breakout_ranks}")
+                    
+            # Show full top 10
+            print(f"Full top 10: {[game['id'] for game, score in top_games]}")
         
         # Write output file
         output_file = Path('output') / f'{os.path.basename(sys.argv[0])}.out'
