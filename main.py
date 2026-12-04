@@ -144,22 +144,22 @@ def should_submit_empty_list(games, threshold=0.5):
 
 def main():
     """Main entry point"""
-    # Read input file
-    input_file = Path('input') / f'{os.path.basename(sys.argv[0])}.in'
+    # Use environment variables for input/output directories, with fallbacks
+    input_dir = Path(os.environ.get("MAKEFUN_INPUT_DIR", "input"))
+    output_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "output"))
     
-    # Handle different input file naming patterns
-    if not input_file.exists():
-        # Try to find .in file in input directory
-        input_dir = Path('input')
-        in_files = list(input_dir.glob('*.in'))
-        if not in_files:
-            # Write empty output if no input found
-            output_file = Path('output') / f'{os.path.basename(sys.argv[0])}.out'
-            output_file.parent.mkdir(parents=True, exist_ok=True)
-            output_file.write_text(json.dumps({"ranked": []}))
-            return
-        # Use the first .in file found
-        input_file = in_files[0]
+    # Find input file (get first .in file, use id from filename)
+    in_files = sorted(list(input_dir.glob('*.in')))
+    if not in_files:
+        # Write empty output if no input found
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_file = output_dir / "no_input.out"
+        output_file.write_text(json.dumps({"ranked": []}))
+        return
+    
+    # Use the first .in file found
+    input_file = in_files[0]
+    case_id = input_file.stem  # Get filename without extension (e.g., "p01" from "p01.in")
     
     try:
         # Read and parse input
@@ -223,15 +223,15 @@ def main():
             # Show full top 10
             print(f"Full top 10: {[game['id'] for game, score in top_games]}")
         
-        # Write output file
-        output_file = Path('output') / f'{os.path.basename(sys.argv[0])}.out'
-        output_file.parent.mkdir(parents=True, exist_ok=True)
+        # Write output file using case_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_file = output_dir / f"{case_id}.out"
         output_file.write_text(json.dumps(result))
         
     except Exception as e:
-        # On error, write empty result
-        output_file = Path('output') / f'{os.path.basename(sys.argv[0])}.out'
-        output_file.parent.mkdir(parents=True, exist_ok=True)
+        # On error, write empty result using case_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_file = output_dir / f"{case_id}.out"
         output_file.write_text(json.dumps({"ranked": []}))
 
 if __name__ == "__main__":
