@@ -127,9 +127,9 @@ def predict_breakout_score(game):
     norm_proximity = min(visits / 15000.0, 1.0)   # Don't reward being close to 25k
     
     # Much more selective scoring - require exceptional growth AND good engagement
-    total_score = (norm_recent * 0.1 + norm_peak * 0.05 + norm_growth_3day * 0.4 + 
+    total_score = (norm_recent * 0.1 + norm_peak * 0.05 + norm_growth_3day * 0.42 + 
                    norm_proximity * 0.02 + norm_trend * 0.05 + 
-                   favorites_ratio * 0.15 + session_score * 0.1 + age_factor * 0.1)
+                   favorites_ratio * 0.13 + session_score * 0.1 + age_factor * 0.1)
     
     # Additional penalty for poor engagement even with high visits
     if favorites_ratio < 0.04 or session_score < 0.6:
