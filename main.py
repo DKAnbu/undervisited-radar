@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""
+Roblox Game Breakout Predictor
+Predicts which games under 25k visits will reach 100k visits within 30 days
+"""
+
+import json
+import sys
+import os
+from pathlib import Path
+import math
+import statistics
+
+def calculate_growth_features(daily_visits):
+    """Calculate growth-related features from daily visits"""
+    if len(daily_visits) < 2:
+        return 0, 0, 0
+    
+    # Linear regression slope (trend)
+    x = list(range(len(daily_visits)))
+    n = len(daily_visits)
+    
+    # Calculate slope using least squares
+    sum_x = sum(x)
+    sum_y = sum(daily_visits)
+    sum_xy = sum(xi * yi for xi, yi in zip(x, daily_visits))
+    sum_x2 = sum(xi * xi for xi in x)
+    
+    if n * sum_x2 - sum_x * sum_x == 0:
+        slope = 0
+    else:
+        slope = (n * sum_xy - sum_x * sum_y) / (n * sum_x2 - sum_x * sum_x)
+    
+    # Growth rate (last 3 days vs first 3 days)
+    recent = sum(daily_visits[-3:]) if len(daily_visits) >= 3 else sum(daily_visits)
+    early = sum(daily_visits[:3]) if len(daily_visits) >= 3 else daily_visits[0]
+    
+    if early == 0:
+        growth_rate = 0
+    else:
+        growth_rate = (recent - early) / early
+    
+    # Consistency (standard deviation of recent growth)
+    if len(daily_visits) >= 7:
+        recent_week = daily_visits[-7:]
+        consistency = 1.0 / (1.0 + statistics.stdev(recent_week) if recent_week else 1.0)
+    else:
+        consistency = 1.0 / (1.0 + statistics.stdev(daily_visits) if daily_visits else 1.0)
+    
+    return slope, growth_rate, consistency
+
+def calculate_engagement_features(visits, favorites, avg_session_min, days_since_release):
+    """Calculate engagement and retention features"""
+    # Favorites ratio (engagement quality)
+    favorites_ratio = favorites / visits if visits > 0 else 0
+    
+    # Session length (user engagement)
+    session_score = min(avg_session_min / 10.0, 1.0)  # Normalize to 0-1
+    
+    # Age factor (newer games get slight boost)
+    age_factor = 1.0 / (1.0 + math.log(days_since_release))
+    
+    # Daily visits (current momentum)
+    daily_score = min(visits / 1000.0, 1.0)  # Normalize to 0-1
+    
+    return favorites_ratio, session_score, age_factor, daily_score
+
+def predict_breakout_score(game):
+    """Calculate breakout likelihood score for a game"""
+    visits = game['visits']
+    
+    # Only consider eligible games
+    if visits >= 25000:
+        return 0
+    
+    # Calculate growth features
+    slope, growth_rate, consistency = calculate_growth_features(game['daily_visits'])
+    
+    # Calculate engagement features
+    favorites_ratio, session_score, age_factor, daily_score = calculate_engagement_features(
+        visits, game['favorites'], game['avg_session_min'], game['days_since_release']
+    )
+    
+    # Weighted combination of features
+    # Growth features are most important
+    growth_score = (slope * 0.4 + growth_rate * 0.3 + consistency * 0.3)
+    
+    # Engagement features provide context
+    engagement_score = (favorites_ratio * 0.3 + session_score * 0.2 + 
+                       age_factor * 0.2 + daily_score * 0.3)
+    
+    # Current visits factor (need to grow significantly)
+    required_growth = (100000 - visits) / visits if visits > 0 else float('inf')
+    growth_potential = 1.0 / (1.0 + math.log(required_growth + 1))
+    
+    # Combined score
+    total_score = (growth_score * 0.6 + engagement_score * 0.3 + growth_potential * 0.1)
+    
+    return max(0, total_score)
+
+def should_submit_empty_list(games, threshold=0.1):
+    """Decide whether to submit empty list based on overall strength"""
+    eligible_games = [g for g in games if g['visits'] < 25000]
+    
+    if not eligible_games:
+        return True
+    
+    # Calculate scores for all eligible games
+    scores = []
+    for game in eligible_games:
+        score = predict_breakout_score(game)
+        scores.append(score)
+    
+    # If no games meet minimum threshold, submit empty list
+    max_score = max(scores) if scores else 0
+    
+    # Check if we're in a "no breakout" week by seeing if even the best games are weak
+    return max_score < threshold
+
+def main():
+    """Main entry point"""
+    # Read input file
+    input_file = Path('input') / f'{os.path.basename(sys.argv[0])}.in'
+    
+    # Handle different input file naming patterns
+    if not input_file.exists():
+        # Try to find .in file in input directory
+        input_dir = Path('input')
+        in_files = list(input_dir.glob('*.in'))
+        if not in_files:
+            # Write empty output if no input found
+            output_file = Path('output') / f'{os.path.basename(sys.argv[0])}.out'
+            output_file.parent.mkdir(parents=True, exist_ok=True)
+            output_file.write_text(json.dumps({"ranked": []}))
+            return
+        # Use the first .in file found
+        input_file = in_files[0]
+    
+    try:
+        # Read and parse input
+        with open(input_file, 'r') as f:
+            data = json.load(f)
+        
+        games = data['games']
+        
+        # Debug: print basic info about the input
+        print(f"Processing {len(games)} games from {input_file}")
+        eligible_games = [g for g in games if g['visits'] < 25000]
+        print(f"Eligible games (< 25k visits): {len(eligible_games)}")
+        
+        # Decide whether to submit empty list
+        if should_submit_empty_list(games):
+            result = {"ranked": []}
+            print("Submitting empty list (no breakout week)")
+        else:
+            # Calculate scores for all eligible games
+            scored_games = []
+            for game in games:
+                if game['visits'] < 25000:  # Only consider eligible games
+                    score = predict_breakout_score(game)
+                    scored_games.append((game, score))
+            
+            # Sort by score (descending) and pick top 10
+            scored_games.sort(key=lambda x: x[1], reverse=True)
+            
+            # Take top 10 games
+            top_games = scored_games[:10]
+            
+            # Extract just the game IDs
+            ranked_ids = [game['id'] for game, score in top_games]
+            
+            result = {"ranked": ranked_ids}
+            print(f"Top 5 games by score: {[(game['id'], game['visits'], score) for game, score in top_games[:5]]}")
+        
+        # Write output file
+        output_file = Path('output') / f'{os.path.basename(sys.argv[0])}.out'
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        output_file.write_text(json.dumps(result))
+        
+    except Exception as e:
+        # On error, write empty result
+        output_file = Path('output') / f'{os.path.basename(sys.argv[0])}.out'
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        output_file.write_text(json.dumps({"ranked": []}))
+
+if __name__ == "__main__":
+    main()
